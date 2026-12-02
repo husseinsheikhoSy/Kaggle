@@ -532,12 +532,12 @@ $('theme').onclick = () => {
 };
 if (tg){ tg.ready(); tg.expand(); }
 $('share')?.addEventListener('click', () => {
-  if (tg?.switchInlineQuery) tg.switchInlineQuery(PAGE_URL, []);
+  const link = 'https://t.me/share/url?url=' + encodeURIComponent(PAGE_URL) + '&text=' + encodeURIComponent(D?.t || 'Kaggle dataset');
+  if (tg?.openTelegramLink) tg.openTelegramLink(link);
   else if (navigator.share) navigator.share({title:D?.t || 'Kaggle dataset',url:PAGE_URL}).catch(()=>{});
   else navigator.clipboard?.writeText(PAGE_URL).then(()=>toast('Dataset link copied.')).catch(()=>{});
 });
 console.info('[Kaggle Mini App] Telegram WebApp:', !!tg, 'Adexium SDK:', !!window.AdexiumWidget);
-console.info('[Kaggle Mini App] Adexium WIDs:', WIDS);
 
 /* ───── Dataset info decoded from ?startapp= ───── */
 const CATS = {
@@ -624,23 +624,24 @@ const PAGE_URL = D.r ? `https://www.kaggle.com/datasets/${D.r}` : 'https://www.k
   (D.g || []).forEach(t => { const s = document.createElement('span'); s.textContent = '#' + t; $('tags').appendChild(s); });
 })();
 
-/* ───── Adexium rewarded integration ─────
-   Reward is granted ONLY by Adexium's adPlaybackCompleted event.
-   noAdFound, requestAdError, timeout, or early close never unlock a step.
+/* ───── Adexium rewarded integration (manual mode, per docs.adexium.io/publisher/integration) ─────
+   Reward is granted ONLY by the adPlaybackCompleted event.
+   Flow per step: new AdexiumWidget -> on(events) -> requestRewardedAd() -> displayAd(ads) once.
 */
+const ADS_DEBUG        = false;  // true = test ads (no revenue). Keep false in production.
+const FAIL_OPEN_AFTER  = 3;      // after N failed attempts (no inventory / errors) the step unlocks anyway
+const REQUEST_TIMEOUT  = 20000;  // ms to wait for an ad to be received
+const PLAYBACK_TIMEOUT = 180000; // ms to wait for the ad to finish once displayed
+const CLOSE_GRACE      = 1200;   // ms to wait for adPlaybackCompleted after adClosed
+
 const widgets = {};
+const fails = { 1: 0, 2: 0 };
 let step = 1, busy = false;
 
 function getWidget(n){
-  if (!window.AdexiumWidget) throw new Error('Adexium SDK did not load. Check the CDN script/network blocker.');
-  if (!WIDS[n] || !/^[0-9a-f-]{36}$/i.test(WIDS[n])) throw new Error(`Invalid Adexium WID for step ${n}.`);
-  if (!widgets[n]) {
-    widgets[n] = new AdexiumWidget({
-      wid: WIDS[n],
-      adFormat: 'interstitial',
-      debug: true
-    });
-  }
+  if (!window.AdexiumWidget) throw new Error('Adexium SDK did not load.');
+  if (!WIDS[n] || !/^[0-9a-f-]{36}$/i.test(WIDS[n])) throw new Error('Invalid WID for step ' + n);
+  if (!widgets[n]) widgets[n] = new AdexiumWidget({ wid: WIDS[n], adFormat: 'interstitial', debug: ADS_DEBUG });
   return widgets[n];
 }
 
@@ -648,92 +649,44 @@ function playAd(n){
   return new Promise(resolve => {
     let w;
     try { w = getWidget(n); }
-    catch(e){ console.error('[Adexium] initialization failed:', e); return resolve('error'); }
+    catch(e){ console.error('[Adexium] init failed:', e); return resolve('error'); }
 
-    let finished = false, timer = null, displayed = false;
-    const cleanup = () => {
-      if (timer) clearTimeout(timer);
-      for (const [event, handler] of handlers) {
-        try { w.off(event, handler); } catch(_) {}
-      }
-    };
+    let finished = false, displayed = false, completed = false, timer = null, closeTimer = null;
+    const handlers = [];
+
     const finish = result => {
       if (finished) return;
       finished = true;
-      cleanup();
+      clearTimeout(timer); clearTimeout(closeTimer);
+      handlers.forEach(([ev, fn]) => { try { w.off(ev, fn); } catch(_) {} });
       resolve(result);
     };
+    const arm = (ms, result) => { clearTimeout(timer); timer = setTimeout(() => finish(result), ms); };
 
-    // The SDK can provide the ad through both adReceived and the
-    // requestRewardedAd Promise. Handle either path, but display it only once.
-    const showAds = ads => {
+    // adReceived event and the requestRewardedAd() promise may both deliver the ad: display only once.
+    const show = ads => {
       if (finished || displayed) return;
-      if (!Array.isArray(ads) || ads.length === 0) {
-        finish('no-ad');
-        return;
-      }
+      if (!Array.isArray(ads) || !ads.length) return finish('no-ad');
       displayed = true;
-      console.info(`[Adexium] displaying rewarded ad for step ${n}`, ads);
-      try {
-        w.displayAd(ads);
-      } catch(e) {
-        console.error(`[Adexium] displayAd failed for step ${n}:`, e);
-        finish('error');
-      }
+      try { w.displayAd(ads); }
+      catch(e){ console.error('[Adexium] displayAd failed:', e); finish('error'); }
     };
 
-    const handlers = [
-      ['adReceived', ads => {
-        console.info(`[Adexium] adReceived (step ${n}):`, ads);
-        showAds(ads);
-      }],
-      ['noAdFound', () => {
-        console.warn(`[Adexium] no inventory for step ${n}, WID=${WIDS[n]}`);
-        finish('no-ad');
-      }],
-      ['requestAdError', err => {
-        console.error(`[Adexium] requestAdError (step ${n}):`, err);
-        finish('error');
-      }],
-      ['adDisplayed', () => {
-        console.info(`[Adexium] adDisplayed (step ${n})`);
-      }],
-      ['adPlaybackCompleted', () => {
-        console.info(`[Adexium] adPlaybackCompleted (step ${n})`);
-        finish('completed');
-      }],
-      ['adClosed', () => {
-        console.info(`[Adexium] adClosed (step ${n})`);
-        finish('closed');
-      }]
-    ];
-
-    handlers.forEach(([event, handler]) => w.on(event, handler));
-    timer = setTimeout(() => {
-      console.error(`[Adexium] request/playback timed out for step ${n}`);
-      finish('timeout');
-    }, 90000);
+    handlers.push(
+      ['adReceived',          ads => show(ads)],
+      ['noAdFound',           () => finish('no-ad')],
+      ['requestAdError',      () => finish('error')],
+      ['adDisplayed',         () => arm(PLAYBACK_TIMEOUT, 'timeout')],
+      ['adPlaybackCompleted', () => { completed = true; finish('completed'); }],
+      ['adClosed',            () => { closeTimer = setTimeout(() => finish(completed ? 'completed' : 'closed'), CLOSE_GRACE); }]
+    );
+    handlers.forEach(([ev, fn]) => w.on(ev, fn));
+    arm(REQUEST_TIMEOUT, 'timeout');
 
     try {
-      const request = w.requestRewardedAd('interstitial');
-      if (!request || typeof request.then !== 'function') {
-        console.error('[Adexium] requestRewardedAd did not return a Promise.');
-        finish('error');
-        return;
-      }
-
-      request.then(ads => {
-        console.info(`[Adexium] requestRewardedAd resolved (step ${n}):`, ads);
-        // Use the returned ad list as a fallback if adReceived was not emitted.
-        showAds(ads);
-      }).catch(err => {
-        console.error(`[Adexium] requestRewardedAd rejected (step ${n}):`, err);
-        finish('error');
-      });
-    } catch(e) {
-      console.error(`[Adexium] requestRewardedAd threw (step ${n}):`, e);
-      finish('error');
-    }
+      const req = w.requestRewardedAd('interstitial');
+      if (req && typeof req.then === 'function') req.then(show).catch(() => finish('error'));
+    } catch(e){ console.error('[Adexium] request threw:', e); finish('error'); }
   });
 }
 
@@ -742,100 +695,65 @@ function toast(msg, err){
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3500);
 }
 
-const fails = { 1: 0, 2: 0 };
 function complete(n, watched){
-  const st = $('s' + n);
-  const b = $('b' + n);
-  const label = $('t' + n);
-
-  // Update the state first. Do not depend on optional/removed UI elements.
-  st.classList.remove('active', 'off');
-  st.classList.add('done');
-  const number = st.querySelector('.num');
-  if (number) number.textContent = '✓';
-
-  b.textContent = '✓ Done';
-  b.disabled = true;
+  const st = $('s' + n), b = $('b' + n), label = $('t' + n);
+  st.classList.remove('active', 'off'); st.classList.add('done');
+  const number = st.querySelector('.num'); if (number) number.textContent = '✓';
+  b.textContent = '✓ Done'; b.disabled = true;
   if (label) label.textContent = watched ? 'Completed' : 'Unlocked';
-
-  // Older layouts had p1/p2 progress markers; the current premium layout
-  // does not. Keep this optional so a missing decorative node cannot break
-  // the reward state transition.
-  $('p' + n)?.classList.add('on');
-
   step = n + 1;
   $('prog').textContent = step > 2 ? '2/2' : `${n}/2`;
-
   if (step === 2){
-    $('track1')?.classList.add('done');
-    const track1 = $('track1');
-    if (track1) track1.textContent = '✓';
-
-    const s2 = $('s2');
-    s2.classList.remove('off');
-    s2.classList.add('active');
-    $('b2').disabled = false;
-    $('b2').textContent = '▶ Watch Ad';
+    const t1 = $('track1'); if (t1){ t1.classList.add('done'); t1.textContent = '✓'; }
+    const s2 = $('s2'); s2.classList.remove('off'); s2.classList.add('active');
+    $('b2').disabled = false; $('b2').textContent = '▶ Watch Ad';
     $('t2').textContent = 'Tap the button to start';
   }
-
   if (step > 2){
-    $('track1')?.classList.add('done');
-    $('track2')?.classList.add('done');
-    const track1 = $('track1');
-    const track2 = $('track2');
-    if (track1) track1.textContent = '✓';
-    if (track2) track2.textContent = '✓';
+    ['track1', 'track2'].forEach(id => { const e = $(id); if (e){ e.classList.add('done'); e.textContent = '✓'; } });
     unlock();
-  } else {
-    updateBar();
-  }
+  } else updateBar();
 }
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
 async function watch(n){
   if (n !== step || busy) return;
-  busy = true;
-  updateBar();
+  if (tg && !tg.initData) console.warn('[Adexium] No Telegram initData — open this Mini App from inside Telegram, not a browser.');
+  busy = true; updateBar();
   const b = $('b' + n);
-  b.textContent = '⏳';
-  b.disabled = true;
+  b.textContent = '⏳'; b.disabled = true;
   $('t' + n).textContent = 'Loading ad…';
 
-  let result = 'error';
-  try { result = await playAd(n); }
-  catch(e) { console.error('[Adexium] unexpected playback error:', e); }
-
+  let result = await playAd(n);
+  if (result === 'no-ad' || result === 'error'){   // one quick automatic retry
+    await sleep(1500);
+    result = await playAd(n);
+  }
   busy = false;
-  if (result !== 'completed') {
-    // Never grant the reward when no ad was served or the user did not finish it.
-    b.textContent = '↻ Try again';
-    b.disabled = false;
-    $('t' + n).textContent = result === 'no-ad'
-      ? 'No ad available right now — please try again shortly.'
-      : result === 'closed'
-        ? 'Ad closed before completion — try again.'
-        : 'Ad could not be loaded — please try again.';
-    updateBar();
-    const messages = {
-      'no-ad': 'No Adexium ad is available for this placement right now. Please try again later.',
-      'closed': 'The ad was closed before completion. This step is still locked.',
-      'timeout': 'Ad request timed out. Check your connection and try again.',
-      'error': 'Adexium could not load the ad. Check the page console for details.'
-    };
-    return toast(messages[result] || messages.error, true);
+
+  if (result === 'completed'){
+    fails[n] = 0;
+    try { complete(n, true); }
+    catch(e){ console.error('[Kaggle] UI transition failed:', e); step = Math.max(step, n + 1); toast('Ad completed. Please continue.', true); }
+    return updateBar();
   }
 
-  try {
-    complete(n, true);
-  } catch(e) {
-    console.error('[Kaggle] reward UI transition failed:', e);
-    // The ad was genuinely completed; keep the state recoverable and clear
-    // the loading indicator even if a non-essential UI element fails.
-    step = Math.max(step, n + 1);
-    busy = false;
-    updateBar();
-    toast('Ad completed. Please continue to the next step.', true);
+  if (result === 'no-ad' || result === 'error' || result === 'timeout') fails[n]++;
+  if (fails[n] >= FAIL_OPEN_AFTER){                // no inventory for this user: do not block them forever
+    toast('No ads available right now — step unlocked.');
+    try { complete(n, false); } catch(e){ console.error(e); }
+    return updateBar();
   }
+
+  b.textContent = '↻ Try again'; b.disabled = false;
+  $('t' + n).textContent = {
+    'no-ad':   'No ad available right now — please try again.',
+    'closed':  'Ad closed before the end — watch it fully to unlock.',
+    'timeout': 'Ad took too long to load — please try again.'
+  }[result] || 'Ad could not be loaded — please try again.';
   updateBar();
+  toast($('t' + n).textContent, true);
 }
 
 $('b1').onclick = () => watch(1);
