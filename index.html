@@ -173,6 +173,41 @@ ol.how{font-size:12px}
 .toast{bottom:calc(91px + env(safe-area-inset-bottom))}
 @media(max-width:360px){.dataset-icon{width:70px;height:70px;font-size:35px}.step{gap:8px;padding:9px}.num{width:39px;height:39px}.go{min-width:88px;padding:9px 8px}.step small{font-size:10.5px}.hero-visual{right:10px;gap:4px}}
 
+
+/* Fix: prevent the generic .step div rule from stretching the numbered circles */
+.step > .num{
+  box-sizing:border-box;
+  display:flex;
+  flex:0 0 46px !important;
+  width:46px !important;
+  min-width:46px !important;
+  max-width:46px !important;
+  height:46px !important;
+  min-height:46px !important;
+  max-height:46px !important;
+  aspect-ratio:1 / 1;
+  padding:0 !important;
+  border-radius:50% !important;
+  align-items:center;
+  justify-content:center;
+  line-height:1;
+}
+.step > .step-copy{
+  flex:1 1 auto !important;
+  min-width:0;
+}
+@media(max-width:360px){
+  .step > .num{
+    flex-basis:39px !important;
+    width:39px !important;
+    min-width:39px !important;
+    max-width:39px !important;
+    height:39px !important;
+    min-height:39px !important;
+    max-height:39px !important;
+  }
+}
+
 </style>
 </head>
 
