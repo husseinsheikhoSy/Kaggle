@@ -413,28 +413,39 @@ function playAd(n){
       cleanup();
       resolve(result);
     };
+
+    // The SDK can provide the ad through both adReceived and the
+    // requestRewardedAd Promise. Handle either path, but display it only once.
+    const showAds = ads => {
+      if (finished || displayed) return;
+      if (!Array.isArray(ads) || ads.length === 0) {
+        finish('no-ad');
+        return;
+      }
+      displayed = true;
+      console.info(`[Adexium] displaying rewarded ad for step ${n}`, ads);
+      try {
+        w.displayAd(ads);
+      } catch(e) {
+        console.error(`[Adexium] displayAd failed for step ${n}:`, e);
+        finish('error');
+      }
+    };
+
     const handlers = [
       ['adReceived', ads => {
-        console.info('[Adexium] adReceived:', ads);
-        if (!Array.isArray(ads) || ads.length === 0) return finish('no-ad');
-        try {
-          // The SDK's documented manual flow displays the ad from adReceived.
-          w.displayAd(ads);
-        } catch(e) {
-          console.error('[Adexium] displayAd failed:', e);
-          finish('error');
-        }
+        console.info(`[Adexium] adReceived (step ${n}):`, ads);
+        showAds(ads);
       }],
       ['noAdFound', () => {
         console.warn(`[Adexium] no inventory for step ${n}, WID=${WIDS[n]}`);
         finish('no-ad');
       }],
       ['requestAdError', err => {
-        console.error('[Adexium] requestAdError:', err);
+        console.error(`[Adexium] requestAdError (step ${n}):`, err);
         finish('error');
       }],
       ['adDisplayed', () => {
-        displayed = true;
         console.info(`[Adexium] adDisplayed (step ${n})`);
       }],
       ['adPlaybackCompleted', () => {
@@ -442,7 +453,7 @@ function playAd(n){
         finish('completed');
       }],
       ['adClosed', () => {
-        console.info(`[Adexium] adClosed (step ${n}), displayed=${displayed}`);
+        console.info(`[Adexium] adClosed (step ${n})`);
         finish('closed');
       }]
     ];
@@ -454,22 +465,23 @@ function playAd(n){
     }, 90000);
 
     try {
-      // Rewarded request is required because completing the ad unlocks the dataset.
       const request = w.requestRewardedAd('interstitial');
       if (!request || typeof request.then !== 'function') {
         console.error('[Adexium] requestRewardedAd did not return a Promise.');
         finish('error');
-      } else {
-        request.then(ads => {
-          // Empty result is authoritative: there is no ad to show for this request.
-          if (Array.isArray(ads) && ads.length === 0) finish('no-ad');
-        }).catch(err => {
-          console.error('[Adexium] requestRewardedAd rejected:', err);
-          finish('error');
-        });
+        return;
       }
+
+      request.then(ads => {
+        console.info(`[Adexium] requestRewardedAd resolved (step ${n}):`, ads);
+        // Use the returned ad list as a fallback if adReceived was not emitted.
+        showAds(ads);
+      }).catch(err => {
+        console.error(`[Adexium] requestRewardedAd rejected (step ${n}):`, err);
+        finish('error');
+      });
     } catch(e) {
-      console.error('[Adexium] requestRewardedAd threw:', e);
+      console.error(`[Adexium] requestRewardedAd threw (step ${n}):`, e);
       finish('error');
     }
   });
