@@ -629,13 +629,11 @@ const PAGE_URL = D.r ? `https://www.kaggle.com/datasets/${D.r}` : 'https://www.k
    Flow per step: new AdexiumWidget -> on(events) -> requestRewardedAd() -> displayAd(ads) once.
 */
 const ADS_DEBUG        = false;  // true = test ads (no revenue). Keep false in production.
-const FAIL_OPEN_AFTER  = 3;      // after N failed attempts (no inventory / errors) the step unlocks anyway
 const REQUEST_TIMEOUT  = 20000;  // ms to wait for an ad to be received
 const PLAYBACK_TIMEOUT = 180000; // ms to wait for the ad to finish once displayed
 const CLOSE_GRACE      = 1200;   // ms to wait for adPlaybackCompleted after adClosed
 
 const widgets = {};
-const fails = { 1: 0, 2: 0 };
 let step = 1, busy = false;
 
 function getWidget(n){
@@ -715,8 +713,6 @@ function complete(n, watched){
   } else updateBar();
 }
 
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-
 async function watch(n){
   if (n !== step || busy) return;
   if (tg && !tg.initData) console.warn('[Adexium] No Telegram initData — open this Mini App from inside Telegram, not a browser.');
@@ -725,33 +721,23 @@ async function watch(n){
   b.textContent = '⏳'; b.disabled = true;
   $('t' + n).textContent = 'Loading ad…';
 
-  let result = await playAd(n);
-  if (result === 'no-ad' || result === 'error'){   // one quick automatic retry
-    await sleep(1500);
-    result = await playAd(n);
-  }
+  const result = await playAd(n);
   busy = false;
 
   if (result === 'completed'){
-    fails[n] = 0;
     try { complete(n, true); }
     catch(e){ console.error('[Kaggle] UI transition failed:', e); step = Math.max(step, n + 1); toast('Ad completed. Please continue.', true); }
     return updateBar();
   }
 
-  if (result === 'no-ad' || result === 'error' || result === 'timeout') fails[n]++;
-  if (fails[n] >= FAIL_OPEN_AFTER){                // no inventory for this user: do not block them forever
-    toast('No ads available right now — step unlocked.');
+  if (result !== 'closed'){                        // no ad / error / timeout: unlock at once, no retries
+    toast('No ads available right now — unlocked for you.');
     try { complete(n, false); } catch(e){ console.error(e); }
     return updateBar();
   }
 
   b.textContent = '↻ Try again'; b.disabled = false;
-  $('t' + n).textContent = {
-    'no-ad':   'No ad available right now — please try again.',
-    'closed':  'Ad closed before the end — watch it fully to unlock.',
-    'timeout': 'Ad took too long to load — please try again.'
-  }[result] || 'Ad could not be loaded — please try again.';
+  $('t' + n).textContent = 'Ad closed before the end — watch it fully to unlock.';
   updateBar();
   toast($('t' + n).textContent, true);
 }
