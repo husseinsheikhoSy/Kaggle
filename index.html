@@ -144,7 +144,8 @@ ol.how b{color:var(--text)}
 <div class="toast" id="toast" role="status"></div>
 
 <script>
-const WID = 'd78db896-7806-4a85-a0fd-be957b205bba';   // Adexium widget id
+const WIDS = { 1: 'd78db896-7806-4a85-a0fd-be957b205bba',   // Adexium placement for ad #1
+               2: '9456921f-e74f-4cdc-b715-1d6b4358e968' };  // Adexium placement for ad #2
 const $ = id => document.getElementById(id);
 const tg = window.Telegram?.WebApp || null;
 
@@ -249,12 +250,12 @@ const PAGE_URL = D.r ? `https://www.kaggle.com/datasets/${D.r}` : 'https://www.k
 })();
 
 /* ───── Adexium (rewarded-style gating) ───── */
-let widget = null, step = 1, busy = false;
-function getWidget(){ return widget || (widget = new AdexiumWidget({ wid: WID, adFormat: 'interstitial' })); }
+const widgets = {}; let step = 1, busy = false;
+function getWidget(n){ return widgets[n] || (widgets[n] = new AdexiumWidget({ wid: WIDS[n], adFormat: 'interstitial' })); }
 
-function playAd(){
+function playAd(n){
   return new Promise((resolve, reject) => {
-    let w; try{ w = getWidget(); }catch(e){ return reject(e); }
+    let w; try{ w = getWidget(n); }catch(e){ return reject(e); }
     let fin = false, timer;
     const end = v => { if (fin) return; fin = true; clearTimeout(timer); w.off('adPlaybackCompleted', ok); w.off('adClosed', no); resolve(v); };
     const ok = () => end(true), no = () => end(false);
@@ -262,8 +263,8 @@ function playAd(){
     timer = setTimeout(() => end(false), 60000);
     (async () => {
       try{
-        let ads = await w.requestRewardedAd('interstitial');
-        if (!Array.isArray(ads) || !ads.length) ads = await w.requestAd('interstitial');
+        // Adexium rules: a rewarded unlock must use requestRewardedAd (no fallback to requestAd).
+        const ads = await w.requestRewardedAd('interstitial');
         if (!Array.isArray(ads) || !ads.length) return end(null);   // no inventory
         w.displayAd(ads, 'interstitial');
       }catch(e){ end(null); }
@@ -288,7 +289,7 @@ function complete(n, watched){
 async function watch(n){
   if (n !== step || busy) return;
   busy = true; const b = $('b' + n); b.textContent = '⏳'; b.disabled = true; $('t' + n).textContent = 'Loading ad…';
-  let r = null; try{ r = await playAd(); }catch(e){ r = null; }
+  let r = null; try{ r = await playAd(n); }catch(e){ r = null; }
   busy = false;
   // Closed too early: allow one retry, then let the user through so nobody gets stuck.
   if (r === false && ++fails[n] < 2){
