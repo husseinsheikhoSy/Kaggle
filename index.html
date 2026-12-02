@@ -16,15 +16,15 @@
 :root{
   --bg:#F2FAF8; --card:#FFFFFF; --text:#0B2A26; --muted:#5B7B76; --line:#D5EAE5;
   --p:#0E9F8E; --p2:#0A7D70; --pale:rgba(14,159,142,.10); --on-p:#FFFFFF;
-  --ok:#12A66A; --shadow:0 8px 24px rgba(10,125,112,.10);
+  --ok:#12A66A; --shadow:0 8px 24px rgba(10,125,112,.10); --glow:rgba(14,159,142,.22);
 }
 [data-theme="dark"]{
   --bg:#04171A; --card:#08262A; --text:#E8FFFB; --muted:#8FB8B1; --line:#12393D;
   --p:#2DD4BF; --p2:#14B8A6; --pale:rgba(45,212,191,.12); --on-p:#02211E;
-  --ok:#34D399; --shadow:0 8px 24px rgba(0,0,0,.45);
+  --ok:#34D399; --shadow:0 8px 24px rgba(0,0,0,.45); --glow:rgba(45,212,191,.20);
 }
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);
+body{font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:radial-gradient(520px 300px at 85% -40px,var(--glow),transparent),radial-gradient(420px 260px at -10% 38%,var(--pale),transparent),var(--bg);color:var(--text);
   min-height:100vh;padding:14px 14px calc(104px + env(safe-area-inset-bottom));transition:background .25s,color .25s;-webkit-font-smoothing:antialiased}
 main{max-width:460px;margin:0 auto;animation:up .45s ease both}
 @keyframes up{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
@@ -35,7 +35,7 @@ main{max-width:460px;margin:0 auto;animation:up .45s ease both}
 .brand b{color:var(--p)}
 .icon-btn{width:38px;height:38px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:17px;cursor:pointer}
 
-.hero{position:relative;height:150px;border-radius:22px;overflow:hidden;display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow)}
+.hero{position:relative;height:170px;border-radius:22px;overflow:hidden;display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow)}
 .hero::before,.hero::after{content:'';position:absolute;border-radius:50%;background:rgba(255,255,255,.12)}
 .hero::before{width:190px;height:190px;right:-50px;top:-70px}
 .hero::after{width:120px;height:120px;left:-30px;bottom:-50px}
@@ -46,7 +46,7 @@ h1{font-size:20px;line-height:1.3;font-weight:800;margin:16px 2px 6px;word-break
 .sub{font-size:13.5px;color:var(--muted);line-height:1.55;margin:0 2px 14px;word-break:break-word}
 
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
-.stat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:11px 13px}
+.stat{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--p);border-radius:16px;padding:11px 13px;box-shadow:var(--shadow)}
 .stat:last-child:nth-child(odd){grid-column:1/-1}
 .stat small{display:block;font-size:11px;color:var(--muted);font-weight:600;margin-bottom:3px}
 .stat span{font-size:15px;font-weight:700;word-break:break-word}
@@ -57,18 +57,24 @@ h1{font-size:20px;line-height:1.3;font-weight:800;margin:16px 2px 6px;word-break
 .card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px;margin-bottom:12px;box-shadow:var(--shadow)}
 .card h2{font-size:14px;font-weight:800;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center}
 .card h2 em{font-style:normal;color:var(--p);font-size:13px}
-.step{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
-.step:first-of-type{border-top:0}
-.num{width:34px;height:34px;border-radius:50%;background:var(--pale);color:var(--p2);display:flex;align-items:center;justify-content:center;font-weight:800;flex:none}
-[data-theme="dark"] .num{color:var(--p)}
-.step.done .num{background:var(--ok);color:#fff}
-.step.off{opacity:.45;pointer-events:none}
+.pbar{display:flex;gap:6px;margin:-4px 0 14px}
+.pbar i{flex:1;height:6px;border-radius:9px;background:var(--line);transition:background .4s}
+.pbar i.on{background:linear-gradient(90deg,var(--p),var(--ok))}
+.steps{display:grid;gap:10px}
+.step{display:flex;align-items:center;gap:12px;padding:12px;border-radius:18px;background:var(--bg);border:1.5px solid var(--line);transition:.25s}
+.step.active{border-color:var(--p);background:linear-gradient(135deg,var(--pale),transparent 70%);box-shadow:0 8px 20px var(--pale)}
+.step.done{border-color:var(--ok);background:linear-gradient(135deg,rgba(18,166,106,.14),transparent 70%)}
+.step.off{opacity:.5;pointer-events:none}
+.num{width:42px;height:42px;border-radius:14px;background:linear-gradient(135deg,var(--p),var(--p2));color:var(--on-p);display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800;flex:none;box-shadow:0 6px 14px var(--pale)}
+.step.off .num{background:var(--line);color:var(--muted);box-shadow:none}
+.step.done .num{background:linear-gradient(135deg,#22C58B,var(--ok));color:#fff}
 .step div{flex:1;min-width:0}
 .step b{display:block;font-size:14px}
 .step small{color:var(--muted);font-size:12px}
-.go{border:0;border-radius:12px;padding:9px 16px;font:700 13px 'Inter',sans-serif;background:var(--p);color:var(--on-p);cursor:pointer}
+.go{border:0;border-radius:13px;padding:11px 16px;font:800 13px 'Inter',sans-serif;background:linear-gradient(135deg,var(--p),var(--p2));color:var(--on-p);cursor:pointer;box-shadow:0 6px 14px var(--pale);white-space:nowrap}
+.go:active{transform:scale(.96)}
 .go:disabled{opacity:.6}
-.step.done .go{background:var(--pale);color:var(--ok)}
+.step.done .go{background:transparent;color:var(--ok);box-shadow:none}
 
 ol.how{list-style:none;counter-reset:s;font-size:13px;line-height:1.55;color:var(--muted)}
 ol.how li{counter-increment:s;position:relative;padding-left:30px;margin-bottom:9px}
@@ -109,9 +115,12 @@ ol.how b{color:var(--text)}
   <div class="tags" id="tags"></div>
 
   <section class="card">
-    <h2>Unlock your download <em id="prog">0/2</em></h2>
-    <div class="step" id="s1"><div class="num">1</div><div><b>Watch ad #1</b><small id="t1">Tap Start</small></div><button class="go" id="b1">Start</button></div>
-    <div class="step off" id="s2"><div class="num">2</div><div><b>Watch ad #2</b><small id="t2">Unlocks after step 1</small></div><button class="go" id="b2" disabled>Start</button></div>
+    <h2>🔓 Unlock your download <em id="prog">0/2</em></h2>
+    <div class="pbar"><i id="p1"></i><i id="p2"></i></div>
+    <div class="steps">
+      <div class="step active" id="s1"><div class="num">1</div><div><b>Watch ad #1</b><small id="t1">Tap the button to start</small></div><button class="go" id="b1">▶ Start</button></div>
+      <div class="step off" id="s2"><div class="num">2</div><div><b>Watch ad #2</b><small id="t2">Unlocks after step 1</small></div><button class="go" id="b2" disabled>▶ Start</button></div>
+    </div>
   </section>
 
   <section class="card">
@@ -224,22 +233,28 @@ function toast(msg, err){
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3500);
 }
 
+const fails = { 1: 0, 2: 0 };
+function complete(n, watched){
+  const st = $('s' + n), b = $('b' + n);
+  st.classList.remove('active'); st.classList.add('done'); st.querySelector('.num').textContent = '✓';
+  b.textContent = '✓ Done'; b.disabled = true; $('t' + n).textContent = watched ? 'Completed' : 'Unlocked (no ad available)';
+  $('p' + n).classList.add('on'); $('prog').textContent = n + '/2'; step = n + 1;
+  if (step === 2){ const s2 = $('s2'); s2.classList.remove('off'); s2.classList.add('active'); $('b2').disabled = false; $('t2').textContent = 'Tap the button to start'; }
+  else unlock();
+}
 async function watch(n){
   if (n !== step || busy) return;
   busy = true; const b = $('b' + n); b.textContent = '⏳'; b.disabled = true; $('t' + n).textContent = 'Loading ad…';
-  let r = null; try{ r = await playAd(); }catch(e){ toast('Please open this page inside Telegram.', true); }
+  let r = null; try{ r = await playAd(); }catch(e){ r = null; }
   busy = false;
-  if (r !== true){
-    b.textContent = 'Start'; b.disabled = false; $('t' + n).textContent = 'Tap Start';
-    if (r === null) toast('No ad available right now — try again shortly.', true);
-    else if (r === false) toast('Watch the ad until the end to continue.', true);
-    return;
+  // Closed too early: allow one retry, then let the user through so nobody gets stuck.
+  if (r === false && ++fails[n] < 2){
+    b.textContent = '▶ Start'; b.disabled = false; $('t' + n).textContent = 'Watch the ad until the end';
+    return toast('Watch the ad until the end to continue.', true);
   }
-  $('s' + n).classList.add('done'); b.textContent = '✓ Done'; $('t' + n).textContent = 'Completed';
-  $('s' + n).querySelector('.num').textContent = '✓';
-  $('prog').textContent = n + '/2'; step = n + 1;
-  if (step === 2){ $('s2').classList.remove('off'); $('b2').disabled = false; $('t2').textContent = 'Tap Start'; }
-  else unlock();
+  // No ad inventory / error / outside Telegram -> never trap the user in a loop.
+  if (r !== true) toast('No ad available right now — step unlocked for you 🎁');
+  complete(n, r === true);
 }
 $('b1').onclick = () => watch(1);
 $('b2').onclick = () => watch(2);
