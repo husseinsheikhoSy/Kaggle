@@ -458,6 +458,15 @@ ol.how li::before{
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}
 }
 
+
+/* Hero shows the dataset name */
+.hero-word{
+  right:auto;max-width:60%;letter-spacing:-1.2px;line-height:1.12;
+  word-break:break-word;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;
+  padding-bottom:4px;top:56%;transform:translateY(-50%);
+}
+@media(max-width:380px){.hero-word{max-width:56%;left:14px}}
 </style>
 </head>
 
@@ -470,7 +479,7 @@ ol.how li::before{
 </header>
 <section class="hero" id="hero">
   <canvas id="art"></canvas><span class="chip" id="cat">Dataset</span>
-  <div class="hero-word">Kaggle</div>
+  <div class="hero-word" id="heroWord">Kaggle</div>
   <div class="hero-visual" aria-hidden="true"><span>▤</span><span>▥</span><span>▦</span></div>
   <div class="glyph" id="glyph">📊</div>
 </section>
@@ -610,6 +619,9 @@ const PAGE_URL = D.r ? `https://www.kaggle.com/datasets/${D.r}` : 'https://www.k
   drawArt($('art'), hue, MOTIF[D.c] || 'bars', (D.r || D.t || 'x'));
   $('cat').textContent = label; $('glyph').textContent = emoji;
   $('title').textContent = D.t || 'Kaggle dataset';
+  const hw = $('heroWord'), ht = (D.t || 'Kaggle dataset').trim(), L = ht.length;
+  hw.textContent = ht;
+  hw.style.fontSize = L <= 14 ? '40px' : L <= 28 ? '32px' : L <= 48 ? '25px' : '20px';
   $('sub').textContent = D.b || ''; if (!D.b) $('sub').style.display = 'none';
   const nf = new Intl.NumberFormat('en', { notation:'compact', maximumFractionDigits:1 });
   let upd = D.u; try{ if (D.u) upd = new Date(D.u).toLocaleDateString('en', { year:'numeric', month:'short', day:'numeric' }); }catch(e){}
