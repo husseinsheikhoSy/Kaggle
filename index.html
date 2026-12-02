@@ -59,6 +59,8 @@ h1{font-size:20px;line-height:1.3;font-weight:800;margin:16px 2px 6px;word-break
 .card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px;margin-bottom:12px;box-shadow:var(--shadow)}
 .card h2{font-size:14px;font-weight:800;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center}
 .card h2 em{font-style:normal;color:var(--p);font-size:13px}
+.hint{font-size:12.5px;color:var(--muted);line-height:1.5;margin:-2px 0 10px}
+.hint b{color:var(--text)}
 .pbar{display:flex;gap:6px;margin:-4px 0 14px}
 .pbar i{flex:1;height:6px;border-radius:9px;background:var(--line);transition:background .4s}
 .pbar i.on{background:linear-gradient(90deg,var(--p),var(--ok))}
@@ -90,10 +92,12 @@ ol.how b{color:var(--text)}
 .bar-in{max-width:460px;margin:0 auto;display:flex;gap:10px}
 .btn{height:50px;border-radius:15px;border:0;font:800 14px 'Inter',sans-serif;cursor:pointer;transition:transform .12s,opacity .2s}
 .btn:active{transform:scale(.97)}
-.btn.main{flex:1.5;background:linear-gradient(135deg,var(--p),var(--p2));color:var(--on-p);box-shadow:0 8px 20px var(--pale)}
+.btn.main{flex:1.8;white-space:nowrap;font-size:13.5px;background:linear-gradient(135deg,var(--p),var(--p2));color:var(--on-p);box-shadow:0 8px 20px var(--pale)}
 .btn.alt{flex:1;background:var(--card);color:var(--p2);border:1.5px solid var(--p)}
 [data-theme="dark"] .btn.alt{color:var(--p)}
-.btn:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+.btn.alt.locked{opacity:.45}
+.btn.main.pulse{animation:pulse 1.8s ease-in-out infinite}
+@keyframes pulse{0%,100%{box-shadow:0 8px 20px var(--pale)}50%{box-shadow:0 0 0 7px var(--pale),0 8px 22px var(--glow)}}
 
 .toast{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translate(-50%,14px);background:#0B2A26;color:#fff;
   padding:10px 16px;border-radius:12px;font-size:13px;font-weight:600;opacity:0;pointer-events:none;transition:.25s;z-index:30;max-width:90%;text-align:center}
@@ -113,17 +117,18 @@ ol.how b{color:var(--text)}
   <h1 id="title">Loading dataset…</h1>
   <p class="sub" id="sub"></p>
 
-  <div class="stats" id="stats"></div>
-  <div class="tags" id="tags"></div>
-
   <section class="card">
     <h2>🔓 Unlock your download <em id="prog">0/2</em></h2>
+    <p class="hint">👋 <b>Watch 2 short ads</b> to unlock the download — takes about 30 seconds.</p>
     <div class="pbar"><i id="p1"></i><i id="p2"></i></div>
     <div class="steps">
       <div class="step active" id="s1"><div class="num">1</div><div><b>Watch ad #1</b><small id="t1">Tap the button to start</small></div><button class="go" id="b1">▶ Start</button></div>
       <div class="step off" id="s2"><div class="num">2</div><div><b>Watch ad #2</b><small id="t2">Unlocks after step 1</small></div><button class="go" id="b2" disabled>▶ Start</button></div>
     </div>
   </section>
+
+    <div class="stats" id="stats"></div>
+  <div class="tags" id="tags"></div>
 
   <section class="card">
     <h2>How to get this dataset</h2>
@@ -138,8 +143,8 @@ ol.how b{color:var(--text)}
 </main>
 
 <div class="bar"><div class="bar-in">
-  <button class="btn main" id="dl" disabled>🔒 Download</button>
-  <button class="btn alt" id="cp" disabled>🔗 Copy link</button>
+  <button class="btn main pulse" id="dl">▶ Watch ad 1/2 to unlock</button>
+  <button class="btn alt locked" id="cp">🔗 Copy link</button>
 </div></div>
 <div class="toast" id="toast" role="status"></div>
 
@@ -284,13 +289,13 @@ function complete(n, watched){
   b.textContent = '✓ Done'; b.disabled = true; $('t' + n).textContent = watched ? 'Completed' : 'Unlocked (no ad available)';
   $('p' + n).classList.add('on'); $('prog').textContent = n + '/2'; step = n + 1;
   if (step === 2){ const s2 = $('s2'); s2.classList.remove('off'); s2.classList.add('active'); $('b2').disabled = false; $('t2').textContent = 'Tap the button to start'; }
-  else unlock();
+  if (step > 2) unlock(); else updateBar();
 }
 async function watch(n){
   if (n !== step || busy) return;
-  busy = true; const b = $('b' + n); b.textContent = '⏳'; b.disabled = true; $('t' + n).textContent = 'Loading ad…';
+  busy = true; updateBar(); const b = $('b' + n); b.textContent = '⏳'; b.disabled = true; $('t' + n).textContent = 'Loading ad…';
   let r = null; try{ r = await playAd(n); }catch(e){ r = null; }
-  busy = false;
+  busy = false; updateBar();
   // Closed too early: allow one retry, then let the user through so nobody gets stuck.
   if (r === false && ++fails[n] < 2){
     b.textContent = '▶ Start'; b.disabled = false; $('t' + n).textContent = 'Watch the ad until the end';
@@ -304,12 +309,20 @@ $('b1').onclick = () => watch(1);
 $('b2').onclick = () => watch(2);
 
 /* ───── Fixed buttons ───── */
-function unlock(){
-  $('dl').disabled = false; $('cp').disabled = false; $('dl').textContent = '🚀 Download';
-  toast('✅ Unlocked! Download or copy the link.');
+function updateBar(){
+  const open = step > 2;
+  $('dl').classList.toggle('pulse', !open && !busy);
+  $('cp').classList.toggle('locked', !open);
+  $('dl').textContent = open ? '🚀 Download' : busy ? '⏳ Loading ad…' : `▶ Watch ad ${step}/2 to unlock`;
 }
-$('dl').onclick = () => { if (tg?.openLink) tg.openLink(DL_URL); else window.open(DL_URL, '_blank'); };
+function unlock(){ updateBar(); toast('✅ Unlocked! Download or copy the link.'); }
+// While locked, the main button itself starts the next ad, so nobody has to scroll or guess.
+$('dl').onclick = () => {
+  if (step <= 2) return watch(step);
+  if (tg?.openLink) tg.openLink(DL_URL); else window.open(DL_URL, '_blank');
+};
 $('cp').onclick = async () => {
+  if (step <= 2) return toast('Watch the 2 short ads first — tap the green button 👆', true);
   try{ await navigator.clipboard.writeText(DL_URL); }
   catch(e){
     const a = document.createElement('textarea'); a.value = DL_URL; document.body.appendChild(a); a.select();
@@ -317,6 +330,7 @@ $('cp').onclick = async () => {
   }
   toast('🔗 Link copied — open it in a browser or with a VPN.');
 };
+updateBar();
 </script>
 </body>
 </html>
