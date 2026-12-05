@@ -501,7 +501,7 @@ ol.how li::before{
 <section class="card how-card">
   <h2>How to get this dataset</h2>
   <ol class="how">
-    <li><b>Watch the two short ads</b> above — this keeps the channel free.</li>
+    <li><b>Watch two short ads from Adexium</b> above — both requests use the same ad placement.</li>
     <li>Tap <b>Download</b>. Kaggle opens in your browser; sign in to a free Kaggle account if asked.</li>
     <li>You receive a <b>.zip</b> file — extract it to get the CSV / data files.</li>
     <li><b>Kaggle blocked in your country?</b> Tap <b>Copy link</b> and open it with a VPN or on another device.</li>
@@ -517,12 +517,10 @@ ol.how li::before{
 <div class="toast" id="toast" role="status"></div>
 
 <script>
-const WIDS = {
-  // Both IDs must be active Telegram Mini App placements created for this Mini App URL.
-  // Replace these values only with the WIDs shown in your Adexium Publisher Cabinet.
-  1: 'd78db896-7806-4a85-a0fd-be957b205bba',
-  2: 'db0bc0c3-91ea-4bcc-ae4a-39c50b407f26'
-};
+const AD_WIDGET_ID = 'd78db896-7806-4a85-a0fd-be957b205bba';
+// The same Adexium placement is reused for every rewarded impression.
+// This lets the same user request consecutive ads from one placement.
+
 const $ = id => document.getElementById(id);
 const tg = window.Telegram?.WebApp || null;
 
@@ -636,29 +634,42 @@ const PAGE_URL = D.r ? `https://www.kaggle.com/datasets/${D.r}` : 'https://www.k
   (D.g || []).forEach(t => { const s = document.createElement('span'); s.textContent = '#' + t; $('tags').appendChild(s); });
 })();
 
-/* ───── Adexium rewarded integration (manual mode, per docs.adexium.io/publisher/integration) ─────
-   Reward is granted ONLY by the adPlaybackCompleted event.
-   Flow per step: new AdexiumWidget -> on(events) -> requestRewardedAd() -> displayAd(ads) once.
+/* ───── Adexium rewarded integration (manual mode) ─────
+   Reward is granted ONLY by adPlaybackCompleted.
+   Both required impressions reuse the SAME Adexium WID and SDK instance.
+   Each request is still initiated by a deliberate user action.
 */
 const ADS_DEBUG        = false;  // true = test ads (no revenue). Keep false in production.
 const REQUEST_TIMEOUT  = 20000;  // ms to wait for an ad to be received
 const PLAYBACK_TIMEOUT = 180000; // ms to wait for the ad to finish once displayed
 const CLOSE_GRACE      = 1200;   // ms to wait for adPlaybackCompleted after adClosed
 
-const widgets = {};
+let sharedWidget = null;
 let step = 1, busy = false;
 
-function getWidget(n){
+function getWidget(){
   if (!window.AdexiumWidget) throw new Error('Adexium SDK did not load.');
-  if (!WIDS[n] || !/^[0-9a-f-]{36}$/i.test(WIDS[n])) throw new Error('Invalid WID for step ' + n);
-  if (!widgets[n]) widgets[n] = new AdexiumWidget({ wid: WIDS[n], adFormat: 'interstitial', debug: ADS_DEBUG });
-  return widgets[n];
+  if (!AD_WIDGET_ID || !/^[0-9a-f-]{36}$/i.test(AD_WIDGET_ID)) {
+    throw new Error('Invalid Adexium placement WID.');
+  }
+  // One persistent SDK instance / one WID is reused for ad 1, ad 2,
+  // and any later rewarded request added to this Mini App.
+  if (!sharedWidget) {
+    sharedWidget = new AdexiumWidget({
+      wid: AD_WIDGET_ID,
+      adFormat: 'interstitial',
+      debug: ADS_DEBUG,
+      firstAdImpressionIntervalInSeconds: 5,
+      adImpressionIntervalInSeconds: 30
+    });
+  }
+  return sharedWidget;
 }
 
 function playAd(n){
   return new Promise(resolve => {
     let w;
-    try { w = getWidget(n); }
+    try { w = getWidget(); }
     catch(e){ console.error('[Adexium] init failed:', e); return resolve('error'); }
 
     let finished = false, displayed = false, completed = false, timer = null, closeTimer = null;
