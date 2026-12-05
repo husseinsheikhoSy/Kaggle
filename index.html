@@ -494,14 +494,14 @@ ol.how li::before{
   <p class="hint">Follow these simple steps to get the dataset:</p>
   <div class="access-track" aria-hidden="true"><i id="track1">1</i><span></span><i id="track2">2</i></div>
   <div class="steps">
-    <div class="step active" id="s1"><div class="num">1</div><div class="step-copy"><b>Watch the Ad</b><small id="t1">Watch a short advertisement to unlock the download.</small></div><button class="go" id="b1">▶ Waiting for Ad</button></div>
+    <div class="step active" id="s1"><div class="num">1</div><div class="step-copy"><b>Watch the Ad</b><small id="t1">Watch a short advertisement to unlock the download.</small></div><button class="go" id="b1">▶ Watch Ad</button></div>
     <div class="step off" id="s2"><div class="num">2</div><div class="step-copy"><b>Download Dataset</b><small id="t2">Get your dataset after watching the ad.</small></div><button class="go" id="b2" disabled>🔒 Locked</button></div>
   </div>
 </section>
 <section class="card how-card">
   <h2>How to get this dataset</h2>
   <ol class="how">
-    <li><b>Two short Adexium ads will play automatically — both use the same placement.</li>
+    <li><b>Watch the two short ads</b> above — this keeps the channel free.</li>
     <li>Tap <b>Download</b>. Kaggle opens in your browser; sign in to a free Kaggle account if asked.</li>
     <li>You receive a <b>.zip</b> file — extract it to get the CSV / data files.</li>
     <li><b>Kaggle blocked in your country?</b> Tap <b>Copy link</b> and open it with a VPN or on another device.</li>
@@ -511,16 +511,18 @@ ol.how li::before{
 </main>
 
 <div class="bar"><div class="bar-in">
-  <button class="btn main pulse" id="dl">⏳ Ads will play automatically to unlock</button>
+  <button class="btn main pulse" id="dl">▶ Watch ad 1/2 to unlock</button>
   <button class="btn alt locked" id="cp">🔗 Copy link</button>
 </div></div>
 <div class="toast" id="toast" role="status"></div>
 
 <script>
-const AD_WIDGET_ID = 'd78db896-7806-4a85-a0fd-be957b205bba';
-// The same Adexium placement is reused for every rewarded impression.
-// This lets the same user request consecutive ads from one placement.
-
+const WIDS = {
+  // Both IDs must be active Telegram Mini App placements created for this Mini App URL.
+  // Replace these values only with the WIDs shown in your Adexium Publisher Cabinet.
+  1: 'd78db896-7806-4a85-a0fd-be957b205bba',
+  2: 'db0bc0c3-91ea-4bcc-ae4a-39c50b407f26'
+};
 const $ = id => document.getElementById(id);
 const tg = window.Telegram?.WebApp || null;
 
@@ -634,70 +636,68 @@ const PAGE_URL = D.r ? `https://www.kaggle.com/datasets/${D.r}` : 'https://www.k
   (D.g || []).forEach(t => { const s = document.createElement('span'); s.textContent = '#' + t; $('tags').appendChild(s); });
 })();
 
-/* ───── Adexium automatic integration ─────
-   One placement and one persistent widget instance.
-   Ads are requested automatically by Adexium; two completed ad playbacks
-   unlock the download. Auto mode uses ordinary interstitial requests,
-   not rewarded requests.
+/* ───── Adexium rewarded integration (manual mode, per docs.adexium.io/publisher/integration) ─────
+   Reward is granted ONLY by the adPlaybackCompleted event.
+   Flow per step: new AdexiumWidget -> on(events) -> requestRewardedAd() -> displayAd(ads) once.
 */
-const ADS_DEBUG = false; // true only for testing; disable in production
-const FIRST_AD_INTERVAL = 10; // seconds after opening the Mini App
-const NEXT_AD_INTERVAL = 60;  // minimum interval between automatic ads
+const ADS_DEBUG        = false;  // true = test ads (no revenue). Keep false in production.
+const REQUEST_TIMEOUT  = 20000;  // ms to wait for an ad to be received
+const PLAYBACK_TIMEOUT = 180000; // ms to wait for the ad to finish once displayed
+const CLOSE_GRACE      = 1200;   // ms to wait for adPlaybackCompleted after adClosed
 
-let sharedWidget = null;
+const widgets = {};
 let step = 1, busy = false;
-let completedAutoAds = 0;
-let autoStarted = false;
 
-function getWidget(){
+function getWidget(n){
   if (!window.AdexiumWidget) throw new Error('Adexium SDK did not load.');
-  if (!AD_WIDGET_ID || !/^[0-9a-f-]{36}$/i.test(AD_WIDGET_ID)) {
-    throw new Error('Invalid Adexium placement WID.');
-  }
-  if (!sharedWidget) {
-    sharedWidget = new AdexiumWidget({
-      wid: AD_WIDGET_ID,
-      adFormat: 'interstitial',
-      debug: ADS_DEBUG,
-      firstAdImpressionIntervalInSeconds: FIRST_AD_INTERVAL,
-      adImpressionIntervalInSeconds: NEXT_AD_INTERVAL,
-      isFullScreen: false
-    });
-  }
-  return sharedWidget;
+  if (!WIDS[n] || !/^[0-9a-f-]{36}$/i.test(WIDS[n])) throw new Error('Invalid WID for step ' + n);
+  if (!widgets[n]) widgets[n] = new AdexiumWidget({ wid: WIDS[n], adFormat: 'interstitial', debug: ADS_DEBUG });
+  return widgets[n];
 }
 
-function startAutomaticAds(){
-  if (autoStarted) return;
-  try {
-    const w = getWidget();
-    autoStarted = true;
+function playAd(n){
+  return new Promise(resolve => {
+    let w;
+    try { w = getWidget(n); }
+    catch(e){ console.error('[Adexium] init failed:', e); return resolve('error'); }
 
-    w.on('adDisplayed', () => {
-      console.info('[Adexium] Automatic ad displayed.');
-    });
-    w.on('adPlaybackCompleted', () => {
-      console.info('[Adexium] Automatic ad playback completed.');
-      if (step <= 2) {
-        completedAutoAds = Math.min(2, completedAutoAds + 1);
-        complete(completedAutoAds, true);
-      }
-    });
-    w.on('noAdFound', () => {
-      console.info('[Adexium] No ad available for this impression.');
-    });
-    w.on('requestAdError', () => {
-      console.warn('[Adexium] Automatic ad request failed.');
-    });
+    let finished = false, displayed = false, completed = false, timer = null, closeTimer = null;
+    const handlers = [];
 
-    // Adexium handles requesting and displaying ads automatically.
-    w.autoMode();
-    console.info('[Adexium] Auto mode started with WID:', AD_WIDGET_ID);
-  } catch (e) {
-    autoStarted = false;
-    console.error('[Adexium] Auto mode could not start:', e);
-    toast('Ads could not be started. Please try again later.', true);
-  }
+    const finish = result => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer); clearTimeout(closeTimer);
+      handlers.forEach(([ev, fn]) => { try { w.off(ev, fn); } catch(_) {} });
+      resolve(result);
+    };
+    const arm = (ms, result) => { clearTimeout(timer); timer = setTimeout(() => finish(result), ms); };
+
+    // adReceived event and the requestRewardedAd() promise may both deliver the ad: display only once.
+    const show = ads => {
+      if (finished || displayed) return;
+      if (!Array.isArray(ads) || !ads.length) return finish('no-ad');
+      displayed = true;
+      try { w.displayAd(ads); }
+      catch(e){ console.error('[Adexium] displayAd failed:', e); finish('error'); }
+    };
+
+    handlers.push(
+      ['adReceived',          ads => show(ads)],
+      ['noAdFound',           () => finish('no-ad')],
+      ['requestAdError',      () => finish('error')],
+      ['adDisplayed',         () => arm(PLAYBACK_TIMEOUT, 'timeout')],
+      ['adPlaybackCompleted', () => { completed = true; finish('completed'); }],
+      ['adClosed',            () => { closeTimer = setTimeout(() => finish(completed ? 'completed' : 'closed'), CLOSE_GRACE); }]
+    );
+    handlers.forEach(([ev, fn]) => w.on(ev, fn));
+    arm(REQUEST_TIMEOUT, 'timeout');
+
+    try {
+      const req = w.requestRewardedAd('interstitial');
+      if (req && typeof req.then === 'function') req.then(show).catch(() => finish('error'));
+    } catch(e){ console.error('[Adexium] request threw:', e); finish('error'); }
+  });
 }
 
 function toast(msg, err){
@@ -716,8 +716,8 @@ function complete(n, watched){
   if (step === 2){
     const t1 = $('track1'); if (t1){ t1.classList.add('done'); t1.textContent = '✓'; }
     const s2 = $('s2'); s2.classList.remove('off'); s2.classList.add('active');
-    $('b2').disabled = false; $('b2').textContent = '▶ Waiting for Ad';
-    $('t2').textContent = 'Waiting for the next automatic ad';
+    $('b2').disabled = false; $('b2').textContent = '▶ Watch Ad';
+    $('t2').textContent = 'Tap the button to start';
   }
   if (step > 2){
     ['track1', 'track2'].forEach(id => { const e = $(id); if (e){ e.classList.add('done'); e.textContent = '✓'; } });
@@ -725,25 +725,53 @@ function complete(n, watched){
   } else updateBar();
 }
 
-// The numbered ad buttons now explain automatic progress; they do not request ads.
-$('b1').onclick = () => toast('Ads play automatically. Please keep the app open until both are completed.');
-$('b2').onclick = () => toast('The next ad will appear automatically when available.');
+async function watch(n){
+  if (n !== step || busy) return;
+  if (tg && !tg.initData) console.warn('[Adexium] No Telegram initData — open this Mini App from inside Telegram, not a browser.');
+  busy = true; updateBar();
+  const b = $('b' + n);
+  b.textContent = '⏳'; b.disabled = true;
+  $('t' + n).textContent = 'Loading ad…';
+
+  const result = await playAd(n);
+  busy = false;
+
+  if (result === 'completed'){
+    try { complete(n, true); }
+    catch(e){ console.error('[Kaggle] UI transition failed:', e); step = Math.max(step, n + 1); toast('Ad completed. Please continue.', true); }
+    return updateBar();
+  }
+
+  if (result !== 'closed'){                        // no ad / error / timeout: unlock at once, no retries
+    toast('No ads available right now — unlocked for you.');
+    try { complete(n, false); } catch(e){ console.error(e); }
+    return updateBar();
+  }
+
+  b.textContent = '↻ Try again'; b.disabled = false;
+  $('t' + n).textContent = 'Ad closed before the end — watch it fully to unlock.';
+  updateBar();
+  toast($('t' + n).textContent, true);
+}
+
+$('b1').onclick = () => watch(1);
+$('b2').onclick = () => watch(2);
 
 /* ───── Fixed buttons ───── */
 function updateBar(){
   const open = step > 2;
   $('dl').classList.toggle('pulse', !open && !busy);
   $('cp').classList.toggle('locked', !open);
-  $('dl').textContent = open ? '↓ Download Now' : busy ? '⏳ Loading ad…' : `⏳ Waiting for Ad ${step}/2`;
+  $('dl').textContent = open ? '↓ Download Now' : busy ? '⏳ Loading ad…' : `↓ Download Now · Ad ${step}/2`;
 }
 function unlock(){ updateBar(); toast('✅ Unlocked! Download or copy the link.'); }
-// Ads run automatically; the download button remains locked until two ads finish.
+// While locked, the main button itself starts the next ad, so nobody has to scroll or guess.
 $('dl').onclick = () => {
-  if (step <= 2) return toast('Ads play automatically. Please keep the app open until both are completed.');
+  if (step <= 2) return watch(step);
   if (tg?.openLink) tg.openLink(DL_URL); else window.open(DL_URL, '_blank');
 };
 $('cp').onclick = async () => {
-  if (step <= 2) return toast('Keep the app open until both automatic ads finish.', true);
+  if (step <= 2) return toast('Complete both rewarded ads first — tap the green button 👆', true);
   try{ await navigator.clipboard.writeText(DL_URL); }
   catch(e){
     const a = document.createElement('textarea'); a.value = DL_URL; document.body.appendChild(a); a.select();
@@ -752,12 +780,6 @@ $('cp').onclick = async () => {
   toast('🔗 Link copied — open it in a browser or with a VPN.');
 };
 updateBar();
-// Start automatic ads after the Mini App has initialized.
-if (document.readyState === 'complete' || document.readyState === 'interactive') {
-  setTimeout(startAutomaticAds, 0);
-} else {
-  document.addEventListener('DOMContentLoaded', startAutomaticAds, { once: true });
-}
 </script>
 </body>
 </html>
