@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#F4FBF9" />
 
 <script src="https://telegram.org/js/telegram-web-app.js?56"></script>
-<script src="https://cdn.tgads.space/assets/js/adexium-widget.min.js"></script>
+<script src="https://w.tads.me/widget.js" data-app="app_iICLcx4gOg6FncTE"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
@@ -498,6 +498,7 @@ ol.how li::before{
     <div class="step off" id="s2"><div class="num">2</div><div class="step-copy"><b>Download Dataset</b><small id="t2">Get your dataset after watching the ad.</small></div><button class="go" id="b2" disabled>🔒 Locked</button></div>
   </div>
 </section>
+<div id="tads-container-9639"></div>
 <section class="card how-card">
   <h2>How to get this dataset</h2>
   <ol class="how">
@@ -517,12 +518,6 @@ ol.how li::before{
 <div class="toast" id="toast" role="status"></div>
 
 <script>
-const WIDS = {
-  // Both IDs must be active Telegram Mini App placements created for this Mini App URL.
-  // Replace these values only with the WIDs shown in your Adexium Publisher Cabinet.
-  1: 'd78db896-7806-4a85-a0fd-be957b205bba',
-  2: 'db0bc0c3-91ea-4bcc-ae4a-39c50b407f26'
-};
 const $ = id => document.getElementById(id);
 const tg = window.Telegram?.WebApp || null;
 
@@ -546,7 +541,7 @@ $('share')?.addEventListener('click', () => {
   else if (navigator.share) navigator.share({title:D?.t || 'Kaggle dataset',url:PAGE_URL}).catch(()=>{});
   else navigator.clipboard?.writeText(PAGE_URL).then(()=>toast('Dataset link copied.')).catch(()=>{});
 });
-console.info('[Kaggle Mini App] Telegram WebApp:', !!tg, 'Adexium SDK:', !!window.AdexiumWidget);
+console.info('[Kaggle Mini App] Telegram WebApp:', !!tg, 'TADS SDK:', typeof tads !== 'undefined');
 
 /* ───── Dataset info decoded from ?startapp= ───── */
 const CATS = {
@@ -636,68 +631,45 @@ const PAGE_URL = D.r ? `https://www.kaggle.com/datasets/${D.r}` : 'https://www.k
   (D.g || []).forEach(t => { const s = document.createElement('span'); s.textContent = '#' + t; $('tags').appendChild(s); });
 })();
 
-/* ───── Adexium rewarded integration (manual mode, per docs.adexium.io/publisher/integration) ─────
-   Reward is granted ONLY by the adPlaybackCompleted event.
-   Flow per step: new AdexiumWidget -> on(events) -> requestRewardedAd() -> displayAd(ads) once.
+/* ───── TADS integration ─────
+   Rewarded: step 1 = placement 9604, step 2 = placement 12051.
+   A watched step is granted ONLY by onShowReward. Static banner = 9639.
 */
-const ADS_DEBUG        = false;  // true = test ads (no revenue). Keep false in production.
-const REQUEST_TIMEOUT  = 20000;  // ms to wait for an ad to be received
-const PLAYBACK_TIMEOUT = 180000; // ms to wait for the ad to finish once displayed
-const CLOSE_GRACE      = 1200;   // ms to wait for adPlaybackCompleted after adClosed
+const PLACEMENTS   = { 1: 9604, 2: 12051 };
+const INIT_TIMEOUT = 20000;   // ms to wait for the controller
+const SHOW_TIMEOUT = 180000;  // ms to wait for showAd()
+const REWARD_GRACE = 1500;    // ms to wait for onShowReward after showAd() resolves
 
-const widgets = {};
-let step = 1, busy = false;
+const controllers = {};
+let step = 1, busy = false, pending = 0, attempt = 0;
 
-function getWidget(n){
-  if (!window.AdexiumWidget) throw new Error('Adexium SDK did not load.');
-  if (!WIDS[n] || !/^[0-9a-f-]{36}$/i.test(WIDS[n])) throw new Error('Invalid WID for step ' + n);
-  if (!widgets[n]) widgets[n] = new AdexiumWidget({ wid: WIDS[n], adFormat: 'interstitial', debug: ADS_DEBUG });
-  return widgets[n];
+const withTimeout = (promise, ms) => new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error('timeout')), ms);
+  Promise.resolve(promise).then(
+    v => { clearTimeout(timer); resolve(v); },
+    e => { clearTimeout(timer); reject(e); }
+  );
+});
+
+function getController(n){
+  if (typeof tads === 'undefined' || !tads.ads) return Promise.reject(new Error('TADS SDK did not load.'));
+  if (!controllers[n]){
+    controllers[n] = Promise.resolve(tads.ads.init({
+      placement: PLACEMENTS[n],
+      type: 'FULLSCREEN_REWARDED',
+      onShowReward: () => grant(n, true),
+      onAdsNotFound: () => { if (pending === n) grant(n, false); }
+    })).catch(e => { delete controllers[n]; throw e; });
+  }
+  return controllers[n];
 }
 
-function playAd(n){
-  return new Promise(resolve => {
-    let w;
-    try { w = getWidget(n); }
-    catch(e){ console.error('[Adexium] init failed:', e); return resolve('error'); }
-
-    let finished = false, displayed = false, completed = false, timer = null, closeTimer = null;
-    const handlers = [];
-
-    const finish = result => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timer); clearTimeout(closeTimer);
-      handlers.forEach(([ev, fn]) => { try { w.off(ev, fn); } catch(_) {} });
-      resolve(result);
-    };
-    const arm = (ms, result) => { clearTimeout(timer); timer = setTimeout(() => finish(result), ms); };
-
-    // adReceived event and the requestRewardedAd() promise may both deliver the ad: display only once.
-    const show = ads => {
-      if (finished || displayed) return;
-      if (!Array.isArray(ads) || !ads.length) return finish('no-ad');
-      displayed = true;
-      try { w.displayAd(ads); }
-      catch(e){ console.error('[Adexium] displayAd failed:', e); finish('error'); }
-    };
-
-    handlers.push(
-      ['adReceived',          ads => show(ads)],
-      ['noAdFound',           () => finish('no-ad')],
-      ['requestAdError',      () => finish('error')],
-      ['adDisplayed',         () => arm(PLAYBACK_TIMEOUT, 'timeout')],
-      ['adPlaybackCompleted', () => { completed = true; finish('completed'); }],
-      ['adClosed',            () => { closeTimer = setTimeout(() => finish(completed ? 'completed' : 'closed'), CLOSE_GRACE); }]
-    );
-    handlers.forEach(([ev, fn]) => w.on(ev, fn));
-    arm(REQUEST_TIMEOUT, 'timeout');
-
-    try {
-      const req = w.requestRewardedAd('interstitial');
-      if (req && typeof req.then === 'function') req.then(show).catch(() => finish('error'));
-    } catch(e){ console.error('[Adexium] request threw:', e); finish('error'); }
-  });
+// Completes step n once. A late reward is still accepted.
+function grant(n, watched){
+  if (n !== step) return;
+  busy = false; pending = 0;
+  if (!watched) toast('No ads available right now — unlocked for you.');
+  complete(n, watched);
 }
 
 function toast(msg, err){
@@ -727,31 +699,32 @@ function complete(n, watched){
 
 async function watch(n){
   if (n !== step || busy) return;
-  if (tg && !tg.initData) console.warn('[Adexium] No Telegram initData — open this Mini App from inside Telegram, not a browser.');
-  busy = true; updateBar();
+  busy = true; pending = n;
+  const id = ++attempt;
+  const active = () => id === attempt && step === n;
   const b = $('b' + n);
   b.textContent = '⏳'; b.disabled = true;
   $('t' + n).textContent = 'Loading ad…';
-
-  const result = await playAd(n);
-  busy = false;
-
-  if (result === 'completed'){
-    try { complete(n, true); }
-    catch(e){ console.error('[Kaggle] UI transition failed:', e); step = Math.max(step, n + 1); toast('Ad completed. Please continue.', true); }
-    return updateBar();
-  }
-
-  if (result !== 'closed'){                        // no ad / error / timeout: unlock at once, no retries
-    toast('No ads available right now — unlocked for you.');
-    try { complete(n, false); } catch(e){ console.error(e); }
-    return updateBar();
-  }
-
-  b.textContent = '↻ Try again'; b.disabled = false;
-  $('t' + n).textContent = 'Ad closed before the end — watch it fully to unlock.';
   updateBar();
-  toast($('t' + n).textContent, true);
+
+  try {
+    const controller = await withTimeout(getController(n), INIT_TIMEOUT);
+    if (!active()) return;
+    await withTimeout(controller.showAd(), SHOW_TIMEOUT);
+  } catch (e){
+    console.warn('[TADS] ad unavailable:', e);
+    if (active()) grant(n, false);
+    return;
+  }
+
+  setTimeout(() => {
+    if (!active()) return;                 // already rewarded
+    busy = false; pending = 0;
+    b.textContent = '↻ Try again'; b.disabled = false;
+    $('t' + n).textContent = 'Ad closed before the end — watch it fully to unlock.';
+    updateBar();
+    toast($('t' + n).textContent, true);
+  }, REWARD_GRACE);
 }
 
 $('b1').onclick = () => watch(1);
@@ -780,6 +753,24 @@ $('cp').onclick = async () => {
   toast('🔗 Link copied — open it in a browser or with a VPN.');
 };
 updateBar();
+
+/* Preload both rewarded placements */
+[1, 2].forEach(n => getController(n).catch(e => console.warn('[TADS] init failed:', e)));
+
+/* Static banner */
+(function banner(){
+  const box = $('tads-container-9639');
+  const hide = () => { box.style.display = 'none'; };
+  if (typeof tads === 'undefined' || !tads.ads) return hide();
+  Promise.resolve(tads.ads.init({
+    placement: 9639,
+    type: 'STATIC',
+    onClickReward: () => {},
+    onAdsNotFound: hide
+  }))
+    .then(c => c.loadAd().then(() => c.showAd()))
+    .catch(e => { console.warn('[TADS] banner failed:', e); hide(); });
+})();
 </script>
 </body>
 </html>
